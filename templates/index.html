@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>mood</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500&family=Geist:wght@300;400;500&family=JetBrains+Mono:wght@300;400&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: {
+          serif: ['Fraunces', 'serif'],
+          sans: ['Geist', 'system-ui', 'sans-serif'],
+          mono: ['JetBrains Mono', 'monospace'],
+        }
+      }
+    }
+  }
+</script>
+<style>
+  :root {
+    --accent: #818cf8;       /* late_night default */
+    --bg-from: #0a0a1f;
+    --bg-to:   #1a0a2e;
+  }
+  body {
+    font-family: 'Geist', system-ui, sans-serif;
+    background: #050505;
+    color: #e5e5e5;
+    min-height: 100vh;
+  }
+  .serif { font-family: 'Fraunces', serif; font-feature-settings: "ss01"; }
+  .mono  { font-family: 'JetBrains Mono', monospace; }
+
+  /* gradient backdrop driven by --bg-from / --bg-to */
+  .stage-bg {
+    position: fixed; inset: 0; z-index: -30;
+    background: linear-gradient(140deg, var(--bg-from) 0%, #050505 60%, var(--bg-to) 100%);
+    transition: background 1.2s ease;
+  }
+  /* album art layer */
+  .art-bg {
+    position: fixed; inset: 0; z-index: -20;
+    opacity: 0; transition: opacity 1.2s ease;
+    pointer-events: none;
+  }
+
+  /* aurora — three drifting blobs, mood-coloured, screen-blending so they
+     paint light over album art + stage-bg without darkening it. */
+  .aurora {
+    position: fixed; inset: 0; z-index: -10;
+    overflow: hidden; pointer-events: none;
+  }
+  .blob {
+    position: absolute;
+    width: 70vw; height: 70vw;
+    border-radius: 50%;
+    filter: blur(90px);
+    opacity: 0.5;
+    mix-blend-mode: screen;
+    will-change: transform;
+    transition: background 1.6s ease;
+  }
+  .blob-a {
+    background: radial-gradient(circle, var(--blob-a, #6366f1) 0%, transparent 65%);
+    top: -25vw; left: -15vw;
+    animation: drift-a 28s ease-in-out infinite;
+  }
+  .blob-b {
+    background: radial-gradient(circle, var(--blob-b, #8b5cf6) 0%, transparent 65%);
+    top: 20vh; left: 30vw;
+    animation: drift-b 34s ease-in-out infinite;
+  }
+  .blob-c {
+    background: radial-gradient(circle, var(--blob-c, #4c1d95) 0%, transparent 65%);
+    bottom: -25vw; right: -15vw;
+    animation: drift-c 40s ease-in-out infinite;
+  }
+  @keyframes drift-a {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    33%      { transform: translate(28vw, 22vh) scale(1.15); }
+    66%      { transform: translate(-8vw, 42vh) scale(0.92); }
+  }
+  @keyframes drift-b {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    33%      { transform: translate(-26vw, 14vh) scale(1.1); }
+    66%      { transform: translate(18vw, -10vh) scale(0.85); }
+  }
+  @keyframes drift-c {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    33%      { transform: translate(-14vw, -26vh) scale(1.2); }
+    66%      { transform: translate(22vw, 14vh) scale(0.95); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .blob-a, .blob-b, .blob-c { animation: none; }
+  }
+  .art-bg.on { opacity: 0.55; }
+  .art-bg img {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; filter: blur(48px) saturate(1.1); transform: scale(1.15);
+  }
+  .art-bg .tint {
+    position: absolute; inset: 0;
+    background: linear-gradient(140deg, var(--bg-from) 0%, transparent 40%, var(--bg-to) 100%);
+    opacity: 0.65; mix-blend-mode: multiply;
+  }
+  .art-bg .vignette {
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse at center, transparent 0%, rgba(5,5,5,0.7) 80%);
+  }
+
+  /* mood card hover */
+  .card { transition: transform 220ms ease, border-color 220ms ease; }
+  .card:hover { transform: translateY(-3px); }
+
+  /* discovery glyph pulse */
+  .pulse-disc {
+    color: var(--accent);
+    animation: discpulse 2.4s ease-in-out infinite;
+    text-shadow: 0 0 8px var(--accent);
+  }
+  @keyframes discpulse { 0%,100%{opacity:0.55} 50%{opacity:1} }
+
+  /* track row stagger */
+  .track-row { animation: fadein 420ms ease forwards; opacity: 0; }
+  @keyframes fadein { to { opacity: 1; transform: translateY(0); } from { transform: translateY(6px); } }
+
+  /* ticker */
+  .ticker { transition: opacity 600ms ease; }
+  .ticker.on { opacity: 1; }
+  .ticker.off { opacity: 0; }
+</style>
+</head>
+<body>
+
+<div class="stage-bg"></div>
+<div id="art-bg" class="art-bg">
+  <img id="art-img" alt="">
+  <div class="tint"></div>
+  <div class="vignette"></div>
+</div>
+<div class="aurora">
+  <div class="blob blob-a"></div>
+  <div class="blob blob-b"></div>
+  <div class="blob blob-c"></div>
+</div>
+
+<main class="relative min-h-screen px-6 sm:px-10 py-14 max-w-4xl mx-auto flex flex-col">
+
+  <!-- header -->
+  <header class="flex items-start justify-between mb-14">
+    <div>
+      <div class="mono text-[10px] uppercase tracking-[0.25em] text-neutral-500 mb-3" id="eyebrow">three lanes</div>
+      <h1 id="page-title" class="serif text-5xl sm:text-6xl font-light tracking-tight leading-none">
+        what are you doing
+      </h1>
+      <div id="page-sub" class="serif italic text-sm text-neutral-400 mt-2"></div>
+    </div>
+    <button id="stop-btn"
+      class="hidden text-neutral-400 hover:text-red-400 border border-neutral-800 hover:border-red-900/60 rounded-full w-9 h-9 flex items-center justify-center transition-colors"
+      title="stop auto-queue">
+      <span class="text-xl leading-none">×</span>
+    </button>
+  </header>
+
+  <!-- idle: mood cards -->
+  <section id="cards" class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-10">
+    {% for key, label in moods.items() %}
+    <button class="card mood-card group relative rounded-2xl overflow-hidden text-left"
+            data-mood="{{ key }}">
+      <div class="absolute inset-0 mood-grad-{{ key }} opacity-90"></div>
+      <div class="absolute inset-0 border border-white/5 group-hover:border-white/15 rounded-2xl transition-colors"></div>
+      <div class="relative px-5 py-10 sm:py-12">
+        <div class="serif text-3xl font-light leading-tight" style="color: var(--mood-accent-{{ key }})">{{ label.split(' · ')[0]|lower }}</div>
+        <div class="text-xs text-neutral-300/80 mt-2 font-light">{{ label.split(' · ')[1] if ' · ' in label else '' }}</div>
+        <div class="mono text-[10px] text-neutral-400/70 mt-12 tabular-nums">
+          {% if counts[key].sampled %}
+            {{ counts[key].confirmed }} saved · {{ counts[key].safe }} pool · {{ counts[key].discoveries }} fresh
+          {% else %}
+            {{ counts[key].legacy }} new · uncalibrated
+          {% endif %}
+        </div>
+      </div>
+    </button>
+    {% endfor %}
+  </section>
+
+  <!-- playing: now-playing card + live queue -->
+  <section id="manifest" class="hidden flex-1">
+    <div id="now-playing" class="mb-8 pb-7 border-b border-white/10"></div>
+    <div class="flex items-baseline justify-between mb-3">
+      <div class="mono text-[10px] uppercase tracking-[0.25em] text-neutral-500">up next</div>
+      <div id="queue-count" class="mono text-[10px] text-neutral-500"></div>
+    </div>
+    <ol id="tracks" class="space-y-1.5"></ol>
+  </section>
+
+  <!-- footer telemetry -->
+  <footer class="mt-auto pt-10 mono text-[11px] text-neutral-500/80 space-y-1">
+    <div id="telemetry">—</div>
+    <div id="ticker" class="ticker off text-amber-300/80">·</div>
+  </footer>
+</main>
+
+<style>
+  /* per-mood gradients & accents — declared here so Tailwind CDN doesn't strip arbitrary values */
+  .mood-grad-late_night    { background: linear-gradient(140deg, #0a0a1f 0%, #1a0a2e 60%, #2d1457 100%); }
+  .mood-grad-throwback_pop { background: linear-gradient(140deg, #1a0510 0%, #3b0a26 50%, #00161f 100%); }
+  .mood-grad-house_music   { background: linear-gradient(140deg, #0a0805 0%, #1f1408 50%, #4a2807 100%); }
+
+  :root {
+    --mood-accent-late_night: #a5b4fc;
+    --mood-accent-throwback_pop: #f9a8d4;
+    --mood-accent-house_music: #fbbf24;
+  }
+
+  /* mood-card hover glow */
+  .mood-card[data-mood="late_night"]:hover    { box-shadow: 0 0 60px -20px #818cf8; }
+  .mood-card[data-mood="throwback_pop"]:hover { box-shadow: 0 0 60px -20px #ec4899; }
+  .mood-card[data-mood="house_music"]:hover   { box-shadow: 0 0 60px -20px #f59e0b; }
+</style>
+
+<script>
+const MOOD_THEME = {
+  late_night:    { accent: '#a5b4fc', from: '#0a0a1f', to: '#2d1457', blobs: ['#6366f1', '#8b5cf6', '#4c1d95'], label: 'late night',  sub: 'OVO atmosphere' },
+  throwback_pop: { accent: '#f9a8d4', from: '#1a0510', to: '#00161f', blobs: ['#ec4899', '#06b6d4', '#a21caf'], label: 'throwback',   sub: '2010 radio pop' },
+  house_music:   { accent: '#fbbf24', from: '#0a0805', to: '#4a2807', blobs: ['#f59e0b', '#ea580c', '#7c2d12'], label: 'house',       sub: 'afro · keinemusik' },
+};
+
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement;
+
+const state = {
+  mood: null,
+  lastTrackId: null,
+  lastQueueHash: '',
+  lastEventTs: 0,
+  prevQueueLen: 0,
+};
+
+function applyTheme(mood) {
+  const t = MOOD_THEME[mood] || MOOD_THEME.late_night;
+  root.style.setProperty('--accent', t.accent);
+  root.style.setProperty('--bg-from', t.from);
+  root.style.setProperty('--bg-to', t.to);
+  root.style.setProperty('--blob-a', t.blobs[0]);
+  root.style.setProperty('--blob-b', t.blobs[1]);
+  root.style.setProperty('--blob-c', t.blobs[2]);
+  $('eyebrow').textContent = `now · ${t.label}`;
+  $('page-title').textContent = t.label;
+  $('page-sub').textContent = t.sub;
+}
+
+function showIdle() {
+  $('cards').classList.remove('hidden');
+  $('manifest').classList.add('hidden');
+  $('stop-btn').classList.add('hidden');
+  $('art-bg').classList.remove('on');
+  $('eyebrow').textContent = 'three lanes';
+  $('page-title').textContent = 'what are you doing';
+  $('page-sub').textContent = '';
+  root.style.setProperty('--accent', '#818cf8');
+  root.style.setProperty('--bg-from', '#0a0a1f');
+  root.style.setProperty('--bg-to', '#1a0a2e');
+  root.style.setProperty('--blob-a', '#6366f1');
+  root.style.setProperty('--blob-b', '#8b5cf6');
+  root.style.setProperty('--blob-c', '#4c1d95');
+}
+
+function showPlaying(mood) {
+  applyTheme(mood);
+  $('cards').classList.add('hidden');
+  $('manifest').classList.remove('hidden');
+  $('stop-btn').classList.remove('hidden');
+}
+
+function renderNowPlaying(now) {
+  const np = $('now-playing');
+  if (!now.playing && !now.name) {
+    np.innerHTML = `<div class="text-sm text-neutral-500 serif italic">paused · auto-queue idle</div>`;
+    return;
+  }
+  const pct = now.duration_ms ? Math.min(100, 100 * (now.progress_ms || 0) / now.duration_ms) : 0;
+  const disc = now.is_discovery ? '<span class="pulse-disc mr-2" title="discovery">✦</span>' : '';
+  const status = now.playing ? 'now playing' : 'paused';
+  np.innerHTML = `
+    <div class="mono text-[10px] uppercase tracking-[0.25em] text-neutral-500 mb-2">${status}</div>
+    <div class="serif text-3xl sm:text-4xl font-light text-neutral-100/95 leading-tight">${disc}${escapeHtml(now.name || '—')}</div>
+    <div class="text-sm text-neutral-400 mt-1.5">${escapeHtml(now.artist || '')}</div>
+    <div class="mt-4 h-[2px] bg-white/10 rounded-full overflow-hidden">
+      <div class="h-full bg-white/60 transition-all duration-1000" style="width: ${pct.toFixed(1)}%"></div>
+    </div>
+  `;
+}
+
+function renderQueue(queue) {
+  const hash = queue.map(t => t.id || t.name).join('|');
+  if (hash === state.lastQueueHash) return;
+
+  // queue grew? brief flash on the count
+  if (queue.length > state.prevQueueLen && state.prevQueueLen > 0) {
+    flashQueueCount(queue.length - state.prevQueueLen);
+  }
+  state.prevQueueLen = queue.length;
+  state.lastQueueHash = hash;
+
+  $('queue-count').textContent = `${queue.length} queued`;
+
+  const ol = $('tracks');
+  ol.innerHTML = '';
+  queue.forEach((t, i) => {
+    const li = document.createElement('li');
+    li.className = 'track-row group flex items-baseline gap-5 py-2.5 px-1 border-b border-white/5';
+    li.style.animationDelay = `${Math.min(i, 8) * 35}ms`;
+    const num = String(i + 1).padStart(2, '0');
+    const disc = t.is_discovery ? '<span class="pulse-disc mr-1.5" title="discovery — full play promotes it">✦</span>' : '';
+    li.innerHTML = `
+      <div class="mono text-[11px] text-neutral-500/70 tabular-nums w-7 shrink-0">${num}</div>
+      <div class="flex-1 min-w-0">
+        <div class="serif text-base font-light text-neutral-100/95 truncate">${disc}${escapeHtml(t.name || '—')}</div>
+        <div class="text-[11px] text-neutral-500 truncate mt-0.5">${escapeHtml(t.artist || '')}</div>
+      </div>
+      ${t.url ? `<a href="${t.url}" target="_blank" class="text-neutral-600 hover:text-neutral-200 text-xs opacity-0 group-hover:opacity-100 transition-opacity shrink-0">↗</a>` : ''}
+    `;
+    ol.appendChild(li);
+  });
+}
+
+function flashQueueCount(n) {
+  const el = $('queue-count');
+  el.classList.remove('text-neutral-500');
+  el.classList.add('text-amber-300');
+  el.textContent = `+${n} added · ${state.prevQueueLen} queued`;
+  setTimeout(() => {
+    el.classList.remove('text-amber-300');
+    el.classList.add('text-neutral-500');
+    el.textContent = `${state.prevQueueLen} queued`;
+  }, 2500);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function pickMood(key) {
+  $('eyebrow').textContent = 'queueing…';
+  try {
+    const r = await fetch(`/play/${key}`, { method: 'POST' });
+    const data = await r.json();
+    if (!data.ok) {
+      $('eyebrow').textContent = 'error';
+      $('page-sub').textContent = data.error;
+      return;
+    }
+    state.mood = key;
+    showPlaying(key);
+    poll();
+  } catch (e) {
+    $('eyebrow').textContent = 'error';
+    $('page-sub').textContent = String(e);
+  }
+}
+
+async function stop() {
+  await fetch('/stop', { method: 'POST' });
+  state.mood = null;
+  state.lastTrackId = null;
+  showIdle();
+}
+
+function fadeArt(url) {
+  const layer = $('art-bg');
+  const img = $('art-img');
+  if (!url) { layer.classList.remove('on'); return; }
+  img.src = url;
+  layer.classList.add('on');
+}
+
+function timeAgo(ts) {
+  const s = Math.max(1, Math.floor(Date.now()/1000 - ts));
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s/60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m/60);
+  return `${h}h ago`;
+}
+
+function fmtEvent(ev) {
+  const verb = { demoted: 'demoted', removed: 'removed', promoted: 'promoted to safe', manual_drop: 'dropped' }[ev.kind] || ev.kind;
+  return `${timeAgo(ev.ts)} · ${ev.name.toLowerCase()} (${ev.artist.toLowerCase()}) → ${verb}`;
+}
+
+async function poll() {
+  if (!state.mood) return;
+  try {
+    const [nowR, stR] = await Promise.all([
+      fetch('/now').then(r => r.json()),
+      fetch('/state').then(r => r.json()),
+    ]);
+
+    if (nowR.track_id && nowR.track_id !== state.lastTrackId) {
+      state.lastTrackId = nowR.track_id;
+      fadeArt(nowR.album_image);
+    }
+
+    renderNowPlaying(nowR);
+    renderQueue(nowR.queue || []);
+
+    const ev = (stR.events || []).slice(-1)[0];
+    if (ev && ev.ts > state.lastEventTs) {
+      state.lastEventTs = ev.ts;
+      const ticker = $('ticker');
+      ticker.textContent = fmtEvent(ev);
+      ticker.classList.remove('off'); ticker.classList.add('on');
+      setTimeout(() => { ticker.classList.remove('on'); ticker.classList.add('off'); }, 6000);
+    }
+
+    $('telemetry').textContent = `mode: auto-queue · mood: ${state.mood} · ${nowR.playing ? 'playing on ' + (nowR.device || '—') : 'paused'}`;
+  } catch (e) {
+    console.warn('poll failed', e);
+  } finally {
+    if (state.mood) setTimeout(poll, 5000);
+  }
+}
+
+// wire up cards + stop
+document.querySelectorAll('.mood-card').forEach(btn => {
+  btn.addEventListener('click', () => pickMood(btn.dataset.mood));
+});
+$('stop-btn').addEventListener('click', stop);
+
+// resume state on load if active mood already set
+(async function bootstrap() {
+  const s = await fetch('/state').then(r => r.json());
+  if (s.active_mood) {
+    state.mood = s.active_mood;
+    applyTheme(s.active_mood);
+    $('cards').classList.add('hidden');
+    $('manifest').classList.remove('hidden');
+    $('stop-btn').classList.remove('hidden');
+    poll();
+  }
+})();
+</script>
+</body>
+</html>

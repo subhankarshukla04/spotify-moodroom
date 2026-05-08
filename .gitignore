@@ -1,0 +1,11 @@
+.env
+.cache
+state.json
+__pycache__/
+*.pyc
+*.db
+.venv/
+venv/
+data/
+previews/
+.DS_Store
