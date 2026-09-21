@@ -10,6 +10,7 @@ Three jobs:
 import random
 import threading
 import time
+from collections import deque
 from typing import Optional
 
 from auth import get_client
@@ -20,8 +21,25 @@ import mood_state
 # track_id -> {name, artist, mood, bucket}.  Maps Spotify IDs back to our pool entries.
 _queued: dict[str, dict] = {}
 _queued_lock = threading.Lock()
+
+# Rolling window of recently-queued (name, artist) tuples.  Used to prevent
+# the sampler from picking a track that just played or that's currently in the
+# upcoming queue.  Maxlen 15 = roughly one batch deep.
+_recent_queued: deque = deque(maxlen=15)
+_recent_lock = threading.Lock()
+
 _loop_started = False
 _last_poll = {"track_id": None, "progress_ms": 0, "duration_ms": 0}
+
+
+def _remember_queued(name: str, artist: str) -> None:
+    with _recent_lock:
+        _recent_queued.append((name, artist))
+
+
+def _recent_set() -> set:
+    with _recent_lock:
+        return set(_recent_queued)
 
 
 def find_active_device(sp) -> Optional[dict]:
@@ -45,12 +63,24 @@ def search_track(sp, name: str, artist: str) -> Optional[dict]:
     return items[0] if items else None
 
 
-def sample_batch(mood: str, k: int = 10, n_confirmed: int = 5, n_discovery: int = 1) -> list[tuple[str, str, str]]:
-    """Returns [(name, artist, bucket)] where bucket ∈ {'confirmed', 'safe', 'discovery'}."""
+def sample_batch(mood: str, k: int = 10, n_confirmed: int = 5, n_discovery: int = 1,
+                 exclude: Optional[set] = None) -> list[tuple[str, str, str]]:
+    """Returns [(name, artist, bucket)] where bucket ∈ {'confirmed', 'safe', 'discovery'}.
+
+    `exclude`: set of (name, artist) tuples to filter out. Used by the top-up
+    loop to prevent immediate repeats of tracks that just played or are in the
+    upcoming queue.
+    """
+    exclude = exclude or set()
     confirmed_static = CONFIRMED.get(mood, [])
     safe_static = SAFE_SIDE.get(mood, [])
     confirmed, safe = mood_state.effective_pools(mood, confirmed_static, safe_static)
     discoveries = mood_state.fresh_discoveries(mood, DISCOVERY_POOL.get(mood, []))
+
+    if exclude:
+        confirmed = [t for t in confirmed if t not in exclude]
+        safe = [t for t in safe if t not in exclude]
+        discoveries = [t for t in discoveries if t not in exclude]
 
     take_disc = min(n_discovery, len(discoveries))
     take_conf = min(n_confirmed, len(confirmed))
@@ -88,6 +118,7 @@ def _resolve_picks(sp, picks: list[tuple[str, str, str]], mood: str) -> tuple[li
         buckets.append(bucket)
         with _queued_lock:
             _queued[t["id"]] = {"name": name, "artist": artist, "mood": mood, "bucket": bucket}
+        _remember_queued(name, artist)
     return tracks, buckets
 
 
@@ -140,7 +171,15 @@ def play_mood(mood_key: str) -> dict:
 
 
 def _topup_queue(sp, mood: str, device_id: str, n: int = 10) -> int:
-    picks = sample_batch(mood, k=n, n_confirmed=max(1, n // 2), n_discovery=1 if n >= 5 else 0)
+    # Exclude anything we've queued in the last 15 picks (incl. current track).
+    # Prevents back-to-back repeats when sampler RNG would otherwise re-pick.
+    exclude = _recent_set()
+    picks = sample_batch(
+        mood, k=n,
+        n_confirmed=max(1, n // 2),
+        n_discovery=1 if n >= 5 else 0,
+        exclude=exclude,
+    )
     added = 0
     for name, artist, bucket in picks:
         t = search_track(sp, name, artist)
@@ -150,6 +189,7 @@ def _topup_queue(sp, mood: str, device_id: str, n: int = 10) -> int:
             sp.add_to_queue(uri=t["uri"], device_id=device_id)
             with _queued_lock:
                 _queued[t["id"]] = {"name": name, "artist": artist, "mood": mood, "bucket": bucket}
+            _remember_queued(name, artist)
             added += 1
         except Exception as e:
             print(f"[topup] add_to_queue failed for {name} — {artist}: {e}")
@@ -166,8 +206,11 @@ def _on_track_change(prev_id: str, prev_progress: int, prev_duration: int) -> No
     fast_skip = prev_progress < 30000 and not natural
 
     if fast_skip:
-        action = mood_state.record_skip(info["mood"], info["name"], info["artist"], info["bucket"])
-        print(f"[skip] {info['name']} — {info['artist']} ({info['bucket']}) → {action}")
+        action = mood_state.record_skip(
+            info["mood"], info["name"], info["artist"], info["bucket"],
+            at_ms=prev_progress, dur_ms=prev_duration,
+        )
+        print(f"[skip] {info['name']} — {info['artist']} ({info['bucket']}) at {prev_progress}ms → {action}")
     elif natural and info["bucket"] == "discovery":
         mood_state.promote_discovery(info["mood"], info["name"], info["artist"])
         print(f"[promote] discovery → safe: {info['name']} — {info['artist']}")
@@ -242,6 +285,8 @@ def now_playing() -> dict:
     images = (item.get("album") or {}).get("images") or []
     track_id = item.get("id")
 
+    active_mood = mood_state.get_active_mood()
+
     queue_items: list[dict] = []
     try:
         q = sp.queue()
@@ -255,6 +300,7 @@ def now_playing() -> dict:
                     "name": t.get("name"),
                     "artist": ", ".join(a["name"] for a in t.get("artists", [])),
                     "url": (t.get("external_urls") or {}).get("spotify"),
+                    "bucket": info.get("bucket"),  # 'confirmed' | 'safe' | 'discovery' | None (not from us)
                     "is_discovery": info.get("bucket") == "discovery",
                 })
     except Exception as e:
@@ -262,6 +308,16 @@ def now_playing() -> dict:
 
     with _queued_lock:
         cur_info = _queued.get(track_id, {})
+
+    cur_bucket = cur_info.get("bucket")
+    cur_skip_count = 0
+    next_skip_action = None  # what would happen if user skips before 30s
+    if cur_bucket and active_mood:
+        cur_skip_count = mood_state.skip_count_for(active_mood, cur_info.get("name", ""), cur_info.get("artist", ""))
+        if cur_bucket in ("safe", "discovery"):
+            next_skip_action = "removed"
+        elif cur_bucket == "confirmed":
+            next_skip_action = "demoted" if cur_skip_count == 0 else "removed"
 
     return {
         "playing": pb.get("is_playing", False),
@@ -272,7 +328,11 @@ def now_playing() -> dict:
         "progress_ms": pb.get("progress_ms"),
         "duration_ms": item.get("duration_ms"),
         "device": (pb.get("device") or {}).get("name"),
-        "is_discovery": cur_info.get("bucket") == "discovery",
+        "is_discovery": cur_bucket == "discovery",
+        "bucket": cur_bucket,
+        "skip_count": cur_skip_count,
+        "next_skip_action": next_skip_action,
+        "skip_threshold_ms": 30000,
         "queue": queue_items,
     }
 

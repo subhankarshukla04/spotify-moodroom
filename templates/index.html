@@ -132,6 +132,12 @@
   .ticker { transition: opacity 600ms ease; }
   .ticker.on { opacity: 1; }
   .ticker.off { opacity: 0; }
+
+  /* last-skip notice */
+  .last-skip-in  { animation: lastSkipIn 480ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+  .last-skip-out { animation: lastSkipOut 520ms cubic-bezier(0.4, 0, 0.6, 1) both; }
+  @keyframes lastSkipIn  { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+  @keyframes lastSkipOut { to   { opacity: 0; transform: translateY(-6px); } }
 </style>
 </head>
 <body>
@@ -153,9 +159,9 @@
   <!-- header -->
   <header class="flex items-start justify-between mb-14">
     <div>
-      <div class="mono text-[10px] uppercase tracking-[0.25em] text-neutral-500 mb-3" id="eyebrow">three lanes</div>
+      <div class="mono text-[10px] uppercase tracking-[0.25em] text-neutral-500 mb-3" id="eyebrow">six rooms</div>
       <h1 id="page-title" class="serif text-5xl sm:text-6xl font-light tracking-tight leading-none">
-        what are you doing
+        what&rsquo;s the vibe
       </h1>
       <div id="page-sub" class="serif italic text-sm text-neutral-400 mt-2"></div>
     </div>
@@ -166,30 +172,42 @@
     </button>
   </header>
 
+  {% if not authed %}
+  <!-- not authed: spotify login gate -->
+  <section id="login-gate" class="mb-10">
+    <a href="/login"
+       class="block rounded-2xl bg-emerald-900/20 border border-emerald-700/40 hover:border-emerald-500/60 hover:bg-emerald-900/30 transition-colors px-6 py-10 text-center">
+      <div class="serif text-3xl font-light text-emerald-200">log in with spotify</div>
+      <div class="text-xs text-neutral-400 mt-2">first-time setup · authorize once, then play from anywhere</div>
+    </a>
+  </section>
+  {% else %}
   <!-- idle: mood cards -->
-  <section id="cards" class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-10">
+  <section id="cards" class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-10">
     {% for key, label in moods.items() %}
     <button class="card mood-card group relative rounded-2xl overflow-hidden text-left"
             data-mood="{{ key }}">
       <div class="absolute inset-0 mood-grad-{{ key }} opacity-90"></div>
       <div class="absolute inset-0 border border-white/5 group-hover:border-white/15 rounded-2xl transition-colors"></div>
-      <div class="relative px-5 py-10 sm:py-12">
-        <div class="serif text-3xl font-light leading-tight" style="color: var(--mood-accent-{{ key }})">{{ label.split(' · ')[0]|lower }}</div>
-        <div class="text-xs text-neutral-300/80 mt-2 font-light">{{ label.split(' · ')[1] if ' · ' in label else '' }}</div>
-        <div class="mono text-[10px] text-neutral-400/70 mt-12 tabular-nums">
+      <div class="relative px-4 sm:px-5 py-7 sm:py-12">
+        <div class="serif text-2xl sm:text-3xl font-light leading-tight" style="color: var(--mood-accent-{{ key }})">{{ label.split(' · ')[0]|lower }}</div>
+        <div class="text-[11px] sm:text-xs text-neutral-300/80 mt-1.5 sm:mt-2 font-light">{{ label.split(' · ')[1] if ' · ' in label else '' }}</div>
+        <div class="mono text-[9px] sm:text-[10px] text-neutral-400/70 mt-6 sm:mt-12 tabular-nums">
           {% if counts[key].sampled %}
-            {{ counts[key].confirmed }} saved · {{ counts[key].safe }} pool · {{ counts[key].discoveries }} fresh
+            {{ counts[key].confirmed }} · {{ counts[key].safe }} · {{ counts[key].discoveries }}
           {% else %}
-            {{ counts[key].legacy }} new · uncalibrated
+            {{ counts[key].legacy }} new
           {% endif %}
         </div>
       </div>
     </button>
     {% endfor %}
   </section>
+  {% endif %}
 
   <!-- playing: now-playing card + live queue -->
   <section id="manifest" class="hidden flex-1">
+    <div id="last-skip" class="hidden mb-5"></div>
     <div id="now-playing" class="mb-8 pb-7 border-b border-white/10"></div>
     <div class="flex items-baseline justify-between mb-3">
       <div class="mono text-[10px] uppercase tracking-[0.25em] text-neutral-500">up next</div>
@@ -210,24 +228,36 @@
   .mood-grad-late_night    { background: linear-gradient(140deg, #0a0a1f 0%, #1a0a2e 60%, #2d1457 100%); }
   .mood-grad-throwback_pop { background: linear-gradient(140deg, #1a0510 0%, #3b0a26 50%, #00161f 100%); }
   .mood-grad-house_music   { background: linear-gradient(140deg, #0a0805 0%, #1f1408 50%, #4a2807 100%); }
+  .mood-grad-rage          { background: linear-gradient(140deg, #1a0505 0%, #3b0a0a 50%, #4a1c0a 100%); }
+  .mood-grad-throwback_rap { background: linear-gradient(140deg, #0a0a05 0%, #1f1a08 50%, #422006 100%); }
+  .mood-grad-after_hours   { background: linear-gradient(140deg, #050f14 0%, #082f3b 50%, #0c4a6e 100%); }
 
   :root {
-    --mood-accent-late_night: #a5b4fc;
+    --mood-accent-late_night:    #a5b4fc;
     --mood-accent-throwback_pop: #f9a8d4;
-    --mood-accent-house_music: #fbbf24;
+    --mood-accent-house_music:   #fbbf24;
+    --mood-accent-rage:          #fca5a5;
+    --mood-accent-throwback_rap: #fcd34d;
+    --mood-accent-after_hours:   #67e8f9;
   }
 
   /* mood-card hover glow */
   .mood-card[data-mood="late_night"]:hover    { box-shadow: 0 0 60px -20px #818cf8; }
   .mood-card[data-mood="throwback_pop"]:hover { box-shadow: 0 0 60px -20px #ec4899; }
   .mood-card[data-mood="house_music"]:hover   { box-shadow: 0 0 60px -20px #f59e0b; }
+  .mood-card[data-mood="rage"]:hover          { box-shadow: 0 0 60px -20px #ef4444; }
+  .mood-card[data-mood="throwback_rap"]:hover { box-shadow: 0 0 60px -20px #f59e0b; }
+  .mood-card[data-mood="after_hours"]:hover   { box-shadow: 0 0 60px -20px #06b6d4; }
 </style>
 
 <script>
 const MOOD_THEME = {
-  late_night:    { accent: '#a5b4fc', from: '#0a0a1f', to: '#2d1457', blobs: ['#6366f1', '#8b5cf6', '#4c1d95'], label: 'late night',  sub: 'OVO atmosphere' },
-  throwback_pop: { accent: '#f9a8d4', from: '#1a0510', to: '#00161f', blobs: ['#ec4899', '#06b6d4', '#a21caf'], label: 'throwback',   sub: '2010 radio pop' },
-  house_music:   { accent: '#fbbf24', from: '#0a0805', to: '#4a2807', blobs: ['#f59e0b', '#ea580c', '#7c2d12'], label: 'house',       sub: 'afro · keinemusik' },
+  late_night:    { accent: '#a5b4fc', from: '#0a0a1f', to: '#2d1457', blobs: ['#6366f1', '#8b5cf6', '#4c1d95'], label: 'late night',     sub: 'OVO atmosphere' },
+  throwback_pop: { accent: '#f9a8d4', from: '#1a0510', to: '#00161f', blobs: ['#ec4899', '#06b6d4', '#a21caf'], label: 'throwback',      sub: '2010 radio pop' },
+  house_music:   { accent: '#fbbf24', from: '#0a0805', to: '#4a2807', blobs: ['#f59e0b', '#ea580c', '#7c2d12'], label: 'house',          sub: 'afro · keinemusik' },
+  rage:          { accent: '#fca5a5', from: '#1a0505', to: '#4a1c0a', blobs: ['#dc2626', '#f97316', '#7f1d1d'], label: 'rage',           sub: 'high-energy trap' },
+  throwback_rap: { accent: '#fcd34d', from: '#0a0a05', to: '#422006', blobs: ['#d97706', '#16a34a', '#854d0e'], label: 'throwback rap',  sub: '2010s anthems' },
+  after_hours:   { accent: '#67e8f9', from: '#050f14', to: '#0c4a6e', blobs: ['#06b6d4', '#14b8a6', '#1e40af'], label: 'after hours',    sub: 'cinematic electronic' },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -259,8 +289,8 @@ function showIdle() {
   $('manifest').classList.add('hidden');
   $('stop-btn').classList.add('hidden');
   $('art-bg').classList.remove('on');
-  $('eyebrow').textContent = 'three lanes';
-  $('page-title').textContent = 'what are you doing';
+  $('eyebrow').textContent = 'six rooms';
+  $('page-title').textContent = 'what’s the vibe';
   $('page-sub').textContent = '';
   root.style.setProperty('--accent', '#818cf8');
   root.style.setProperty('--bg-from', '#0a0a1f');
@@ -268,6 +298,19 @@ function showIdle() {
   root.style.setProperty('--blob-a', '#6366f1');
   root.style.setProperty('--blob-b', '#8b5cf6');
   root.style.setProperty('--blob-c', '#4c1d95');
+  setIdleTelemetry();
+}
+
+async function setIdleTelemetry() {
+  try {
+    const r = await fetch('/now').then(r => r.json());
+    const device = r.device || null;
+    $('telemetry').textContent = device
+      ? `idle · no room picked · ready on ${device}`
+      : 'idle · no room picked · no spotify device active';
+  } catch (e) {
+    $('telemetry').textContent = 'idle · no room picked';
+  }
 }
 
 function showPlaying(mood) {
@@ -277,23 +320,101 @@ function showPlaying(mood) {
   $('stop-btn').classList.remove('hidden');
 }
 
+function fmtTime(ms) {
+  if (!ms || ms < 0) return '0:00';
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function bucketLabel(bucket) {
+  if (bucket === 'confirmed') return { text: 'CONFIRMED', cls: 'text-indigo-300/80' };
+  if (bucket === 'safe')      return { text: 'SAFE_SIDE', cls: 'text-amber-300/80' };
+  if (bucket === 'discovery') return { text: 'DISCOVERY', cls: 'text-amber-200/90' };
+  return null;
+}
+
+function bucketBadgeHTML(bucket) {
+  const b = bucketLabel(bucket);
+  if (!b) return '';
+  return `<span class="mono text-[10px] tracking-[0.2em] ${b.cls}">${b.text}</span>`;
+}
+
 function renderNowPlaying(now) {
   const np = $('now-playing');
   if (!now.playing && !now.name) {
     np.innerHTML = `<div class="text-sm text-neutral-500 serif italic">paused · auto-queue idle</div>`;
     return;
   }
-  const pct = now.duration_ms ? Math.min(100, 100 * (now.progress_ms || 0) / now.duration_ms) : 0;
+  const dur = now.duration_ms || 0;
+  const prog = now.progress_ms || 0;
+  const pct = dur ? Math.min(100, 100 * prog / dur) : 0;
+  const threshMs = now.skip_threshold_ms || 30000;
+  const threshPct = dur ? Math.min(100, 100 * threshMs / dur) : 0;
+  const pastThreshold = prog >= threshMs;
   const disc = now.is_discovery ? '<span class="pulse-disc mr-2" title="discovery">✦</span>' : '';
   const status = now.playing ? 'now playing' : 'paused';
+  const badge = bucketBadgeHTML(now.bucket);
+  const sep = badge ? '<span class="text-neutral-700">·</span>' : '';
+
+  let nextSkip = '';
+  if (now.next_skip_action) {
+    const action = now.next_skip_action; // 'demoted' | 'removed'
+    const cls = action === 'removed' ? 'text-red-300/80' : 'text-amber-300/80';
+    const label = action === 'removed' ? '→ REMOVED' : '→ DEMOTED to safe-side';
+    const skipNum = (now.skip_count || 0) + 1;
+    const ord = skipNum === 1 ? 'first' : skipNum === 2 ? 'second' : `${skipNum}th`;
+    nextSkip = pastThreshold
+      ? `<span class="text-neutral-600">past 0:30 · skipping is a natural skip, no action</span>`
+      : `<span class="${cls}">${ord} skip if you skip now ${label}</span>`;
+  }
+
   np.innerHTML = `
-    <div class="mono text-[10px] uppercase tracking-[0.25em] text-neutral-500 mb-2">${status}</div>
+    <div class="mono text-[10px] uppercase tracking-[0.25em] text-neutral-500 mb-2 flex items-center gap-3">
+      <span>${status}</span>
+      ${sep}${badge}
+    </div>
     <div class="serif text-3xl sm:text-4xl font-light text-neutral-100/95 leading-tight">${disc}${escapeHtml(now.name || '—')}</div>
     <div class="text-sm text-neutral-400 mt-1.5">${escapeHtml(now.artist || '')}</div>
-    <div class="mt-4 h-[2px] bg-white/10 rounded-full overflow-hidden">
-      <div class="h-full bg-white/60 transition-all duration-1000" style="width: ${pct.toFixed(1)}%"></div>
+    <div class="mt-4 relative h-[6px]">
+      <div class="absolute inset-x-0 top-[2px] h-[2px] bg-white/10 rounded-full overflow-hidden">
+        <div class="h-full bg-white/60 transition-all duration-1000" style="width: ${pct.toFixed(1)}%"></div>
+      </div>
+      <div class="absolute top-0 h-[6px] w-px bg-amber-300/60"
+           style="left: ${threshPct.toFixed(2)}%"
+           title="0:30 skip threshold"></div>
+    </div>
+    <div class="mt-2 mono text-[10px] tabular-nums flex items-center justify-between gap-3">
+      <span class="text-neutral-500">${fmtTime(prog)} / ${fmtTime(dur)}</span>
+      <span>${nextSkip}</span>
     </div>
   `;
+}
+
+function renderLastSkip(ev) {
+  const el = $('last-skip');
+  if (!el) return;
+  const when = fmtTime(ev.at_ms || 0);
+  const dur = ev.dur_ms ? ` of ${fmtTime(ev.dur_ms)}` : '';
+  const fromB = (ev.from_bucket || '').toUpperCase();
+  const toB = (ev.to_state || ev.kind || '').toUpperCase();
+  const arrow = ev.kind === 'removed' ? '→ REMOVED' : ev.kind === 'demoted' ? '→ DEMOTED to SAFE_SIDE' : `→ ${toB}`;
+  const ordinal = ev.skip_count === 1 ? 'first skip' : ev.skip_count === 2 ? 'second skip' : `skip ${ev.skip_count}`;
+  const accent = ev.kind === 'removed' ? 'text-red-300' : 'text-amber-300';
+  el.className = 'mb-5 rounded-xl border border-white/10 bg-white/[0.03] px-5 py-4 last-skip-in';
+  el.innerHTML = `
+    <div class="mono text-[10px] uppercase tracking-[0.25em] text-neutral-500 mb-1.5">last skip · ${ordinal}</div>
+    <div class="serif text-lg sm:text-xl text-neutral-100 leading-snug">${escapeHtml(ev.name || '')} <span class="text-neutral-500">— ${escapeHtml(ev.artist || '')}</span></div>
+    <div class="mono text-[11px] mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span class="text-neutral-400">at <span class="text-neutral-100 tabular-nums">${when}</span>${dur}</span>
+      <span class="text-neutral-700">·</span>
+      <span class="text-neutral-400">${fromB ? `${fromB} ` : ''}<span class="${accent}">${arrow}</span></span>
+    </div>
+  `;
+  clearTimeout(state._skipTimer);
+  state._skipTimer = setTimeout(() => {
+    el.classList.add('last-skip-out');
+    setTimeout(() => { el.classList.add('hidden'); el.classList.remove('last-skip-in', 'last-skip-out'); }, 600);
+  }, 12000);
 }
 
 function renderQueue(queue) {
@@ -317,13 +438,18 @@ function renderQueue(queue) {
     li.style.animationDelay = `${Math.min(i, 8) * 35}ms`;
     const num = String(i + 1).padStart(2, '0');
     const disc = t.is_discovery ? '<span class="pulse-disc mr-1.5" title="discovery — full play promotes it">✦</span>' : '';
+    let badge = '';
+    if (t.bucket === 'confirmed') badge = '<span class="mono text-[9px] tracking-[0.2em] text-indigo-300/70 shrink-0">CONF</span>';
+    else if (t.bucket === 'safe') badge = '<span class="mono text-[9px] tracking-[0.2em] text-amber-300/70 shrink-0">SAFE</span>';
+    else if (t.bucket === 'discovery') badge = '<span class="mono text-[9px] tracking-[0.2em] text-amber-200/80 shrink-0">DISC</span>';
     li.innerHTML = `
       <div class="mono text-[11px] text-neutral-500/70 tabular-nums w-7 shrink-0">${num}</div>
       <div class="flex-1 min-w-0">
         <div class="serif text-base font-light text-neutral-100/95 truncate">${disc}${escapeHtml(t.name || '—')}</div>
         <div class="text-[11px] text-neutral-500 truncate mt-0.5">${escapeHtml(t.artist || '')}</div>
       </div>
-      ${t.url ? `<a href="${t.url}" target="_blank" class="text-neutral-600 hover:text-neutral-200 text-xs opacity-0 group-hover:opacity-100 transition-opacity shrink-0">↗</a>` : ''}
+      ${badge}
+      ${t.url ? `<a href="${t.url}" target="_blank" class="text-neutral-600 hover:text-neutral-200 text-xs opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2">↗</a>` : ''}
     `;
     ol.appendChild(li);
   });
@@ -390,7 +516,8 @@ function timeAgo(ts) {
 
 function fmtEvent(ev) {
   const verb = { demoted: 'demoted', removed: 'removed', promoted: 'promoted to safe', manual_drop: 'dropped' }[ev.kind] || ev.kind;
-  return `${timeAgo(ev.ts)} · ${ev.name.toLowerCase()} (${ev.artist.toLowerCase()}) → ${verb}`;
+  const at = (ev.at_ms && ev.at_ms > 0) ? ` at ${fmtTime(ev.at_ms)}` : '';
+  return `${timeAgo(ev.ts)} · ${ev.name.toLowerCase()} (${ev.artist.toLowerCase()})${at} → ${verb}`;
 }
 
 async function poll() {
@@ -416,6 +543,9 @@ async function poll() {
       ticker.textContent = fmtEvent(ev);
       ticker.classList.remove('off'); ticker.classList.add('on');
       setTimeout(() => { ticker.classList.remove('on'); ticker.classList.add('off'); }, 6000);
+      if (ev.kind === 'demoted' || ev.kind === 'removed') {
+        renderLastSkip(ev);
+      }
     }
 
     $('telemetry').textContent = `mode: auto-queue · mood: ${state.mood} · ${nowR.playing ? 'playing on ' + (nowR.device || '—') : 'paused'}`;
@@ -435,6 +565,9 @@ $('stop-btn').addEventListener('click', stop);
 // resume state on load if active mood already set
 (async function bootstrap() {
   const s = await fetch('/state').then(r => r.json());
+  // prime so we don't blast a stale event from a prior session as a fresh "last skip"
+  const lastEv = (s.events || []).slice(-1)[0];
+  if (lastEv) state.lastEventTs = lastEv.ts;
   if (s.active_mood) {
     state.mood = s.active_mood;
     applyTheme(s.active_mood);
@@ -442,6 +575,8 @@ $('stop-btn').addEventListener('click', stop);
     $('manifest').classList.remove('hidden');
     $('stop-btn').classList.remove('hidden');
     poll();
+  } else {
+    setIdleTelemetry();
   }
 })();
 </script>

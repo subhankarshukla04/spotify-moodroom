@@ -1,0 +1,31 @@
+# Fly.io config — single-user moodroom.
+# Replace `app = "moodroom"` with whatever name you pick during `fly launch`.
+# Replace `primary_region` with the closest region (yyz=Toronto, ord=Chicago, sea=Seattle, etc.)
+
+app = "moodroom"
+primary_region = "yyz"
+
+[build]
+
+[env]
+  PORT = "8080"
+  HOST = "0.0.0.0"
+  DATA_DIR = "/data"
+  PYTHONUNBUFFERED = "1"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Keep the machine running 24/7 — the daemon top-up loop needs to live.
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+[[mounts]]
+  source = "moodroom_data"
+  destination = "/data"
